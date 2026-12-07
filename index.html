@@ -738,6 +738,18 @@ function downloadQuestionTemplate(){const csv='No,Pertanyaan,A,B,C,D,Kunci,Bobot
 
 // Helpers REST umum untuk modul ujian, jadwal, nilai, dan pengaturan.
 async function apiRequest(path, options={}){const response=await fetch(SUPABASE_URL+"/rest/v1/"+path,{...options,headers:getRestHeaders({"Content-Type":"application/json",...(options.headers||{})})});const raw=await response.text();let data;try{data=raw?JSON.parse(raw):null;}catch{data=raw;}if(!response.ok)throw new Error(data?.message||data?.details||data?.hint||String(data||("HTTP "+response.status)));return data;}
+// Ambil seluruh baris secara bertahap agar tidak terpotong batas max_rows PostgREST.
+async function apiRequestAll(path, options={}, pageSize=500){
+ const all=[];
+ for(let from=0; ; from+=pageSize){
+  const headers={...(options.headers||{}),Range:`${from}-${from+pageSize-1}`};
+  const rows=await apiRequest(path,{...options,headers});
+  if(!Array.isArray(rows))throw new Error("Respons paginasi bukan berupa daftar data.");
+  all.push(...rows);
+  if(rows.length<pageSize)break;
+ }
+ return all;
+}
 function isoFromLocal(v){return v?new Date(v).toISOString():null;}
 function localFromIso(v){if(!v)return "";const d=new Date(v);return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
 function programLabel(v){return ({PAKET_A:"Paket A",PAKET_B:"Paket B",PAKET_C:"Paket C",A:"Paket A",B:"Paket B",C:"Paket C"})[v]||v||"—";}
@@ -904,14 +916,14 @@ async function loadResults(){
  area.className="empty-note";area.textContent="Memuat rekap nilai...";
  try{
   const [results,students,exams,subjects,attempts,enrollments,classes,years]=await Promise.all([
-   apiRequest("exam_results?select=id,attempt_id,student_id,exam_id,objective_score,essay_score,total_score,max_score,is_final,finalized_at,created_at&order=created_at.desc"),
-   apiRequest("students?select=id,nis,nisn,full_name&order=full_name.asc"),
-   apiRequest("exams?select=id,title,subject_id,program_code,grade_number,academic_year_id"),
-   apiRequest("subjects?select=id,name"),
-   apiRequest("exam_attempts?select=id,status,started_at,submitted_at"),
-   apiRequest("student_enrollments?select=student_id,class_id,academic_year_id"),
-   apiRequest("classes?select=id,name,program_code,grade_number,academic_year_id"),
-   apiRequest("academic_years?select=id,name,semester&order=start_date.desc.nullslast,name.desc")
+   apiRequestAll("exam_results?select=id,attempt_id,student_id,exam_id,objective_score,essay_score,total_score,max_score,is_final,finalized_at,created_at&order=created_at.desc"),
+   apiRequestAll("students?select=id,nis,nisn,full_name&order=full_name.asc"),
+   apiRequestAll("exams?select=id,title,subject_id,program_code,grade_number,academic_year_id"),
+   apiRequestAll("subjects?select=id,name"),
+   apiRequestAll("exam_attempts?select=id,status,started_at,submitted_at"),
+   apiRequestAll("student_enrollments?select=student_id,class_id,academic_year_id"),
+   apiRequestAll("classes?select=id,name,program_code,grade_number,academic_year_id"),
+   apiRequestAll("academic_years?select=id,name,semester&order=start_date.desc.nullslast,name.desc")
   ]);
   cachedResults=Array.isArray(results)?results:[];resultStudentsCache=students||[];resultExamsCache=exams||[];resultSubjectsCache=subjects||[];resultEnrollmentsCache=enrollments||[];resultClassesCache=classes||[];resultYearsCache=years||[];
   populateResultFilters();
